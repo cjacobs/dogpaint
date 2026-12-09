@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.ruff_cache/
+.pytest_cache/
+__marimo__/
+.DS_Store
+
+# Large / regenerable artifacts
+data/*
+!data/.gitkeep
+results/**/*.png
+results/**/*.jpg
+results/**/images/
+*.mlpackage/
+*.mlmodelc/
