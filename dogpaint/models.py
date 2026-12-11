@@ -44,7 +44,7 @@ BACKBONES: dict[str, Candidate] = {
         Candidate("sdxs-512", "IDKiro/sdxs-512-0.9", "backbone", 512,
                   "Tiny 1-step U-Net (SD 2.1 text encoder); ships with a tiny VAE", "sd"),
         Candidate("bk-sdm-tiny", "nota-ai/bk-sdm-tiny", "backbone", 512,
-                  "Pruned SD 1.4; pair with LCM-LoRA for few-step sampling", "sd"),
+                  "Pruned SD 1.4, NOT step-distilled (SD 1.5 LCM-LoRA shapes don't match)", "sd"),
         Candidate("sana-sprint-0.6b", "Efficient-Large-Model/Sana_Sprint_0.6B_1024px_diffusers",
                   "backbone", 1024, "DiT + 32x DC-AE; check ANE op coverage", "dcae"),
         Candidate("sdxl-turbo", "stabilityai/sdxl-turbo", "backbone", 512,

@@ -54,3 +54,54 @@ PyTorch MPS, batch 1, fp16 (Sana in bf16), median of 20 runs.
 quantization) may change the ranking. In particular, BK-SDM-Tiny's step at 512 is
 slower than SD-Turbo's despite 1/3 the parameters, which suggests it's dominated by
 attention at the highest resolution rather than by FLOPs.
+
+## Phase 3: Zero-training quality (`notebooks/03_sdedit_quality.py`, `results/phase3.parquet`)
+
+The README §3 loop (encode → noise to strength *s* → 1–2 steps toward "a photo of a dog"
+→ decode → feathered blend) over all 200 eval samples. Grid: 3 backbones × 2 tiny AEs ×
+s ∈ {0.5…0.8} × {1, 2} steps. Calibration rows: `__brush__` (raw paint) and `__target__`
+(the real cutout, i.e. the ceiling).
+
+| Config (best per backbone) | clip P(dog) | dog IoU | dog found | leakage | ms |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `__target__` (ceiling) | 0.69 | 0.73 | 79% | 0.00 | — |
+| **SDXS-512 + TAESD, s=0.7, 1 step** | **0.52** | **0.22** | **34%** | 0.08 | **36** |
+| SD-Turbo + SDXS-tiny, s=0.8, 1 step | 0.45 | 0.24 | 42% | 0.15 | 63 |
+| BK-SDM-Tiny (any) | ≤ 0.12 | ≈ 0 | ≈ 0% | — | 40 |
+| `__brush__` (no model) | 0.01 | 0.00 | 0% | 0.00 | 0 |
+
+**Decisions**
+
+* **Backbone: SDXS-512.** It matches SD-Turbo's quality at ~half the latency, and
+  is the only one inside the 50 ms budget that works. **SD-Turbo** stays as the
+  fallback and as a candidate *teacher* for distillation.
+* **Drop BK-SDM-Tiny as an off-the-shelf option.** Undistilled, it produces mush at 1–2
+  steps, and the SD 1.5 LCM-LoRA can't load into it (pruned shapes). It remains a
+  possible *student architecture* if we step-distill ourselves.
+* **1 step only.** SDXS is a one-step model: re-noising for a second step wrecks it
+  (IoU 0.22 → 0.02). SD-Turbo's 2-step is no better than its 1-step either. This
+  removes the 2-step latency problem from Phase 2.
+* **Strength ≈ 0.7** for SDXS. Below that the paint stays paint; above it, leakage rises
+  with no gain in IoU.
+* **Autoencoder: TAESD** (provisional). TAESD and the SDXS tiny AE trade places by
+  backbone, and their differences are within noise. TAESD is the default because it
+  is maintained and has sibling decoders for other latent spaces.
+
+**Failure modes (training targets for Stage 1)** — see the unblended outputs in the
+notebook's "Try it by hand" view:
+
+1. **Ignores the silhouette.** It draws *a* dog, often a frontal face close-up, rather
+   than the brushed pose. The blend then crops it. Main cause of the IoU gap
+   (0.22 vs. 0.73) → needs real spatial conditioning (Phase 5) and domain fine-tuning.
+2. **Generates backgrounds.** The raw output fills the canvas with sky, grass, or a
+   studio backdrop. Leakage is 0.08 at s=0.7 and 0.14 at s=0.8. The mask blend hides
+   it, but it wastes capacity and bleeds at the feathered edge → neutral-background
+   training (README §2).
+3. **Low-contrast brushes fail.** Gray-on-gray and olive blobs are the worst samples:
+   these get unrelated objects or nothing.
+4. **Portrait prior.** Full-body strokes get turned into head shots.
+
+**Metric caveat:** Mask R-CNN finds a dog in only 79% of the *real* cutouts, so the
+detection metrics (IoU, found rate) under-count. Compare configs against
+`__target__`, not against 1.0. CLIP P(dog) and the detection metrics disagree on some
+samples (e.g. a clear dog face cropped by the blend scores P(dog)=0.86 but IoU 0).

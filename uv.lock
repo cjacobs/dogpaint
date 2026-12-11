@@ -349,6 +349,7 @@ dependencies = [
     { name = "pyarrow" },
     { name = "pycocotools" },
     { name = "torch" },
+    { name = "torchvision" },
     { name = "transformers" },
 ]
 
@@ -377,6 +378,7 @@ requires-dist = [
     { name = "pyarrow" },
     { name = "pycocotools" },
     { name = "torch" },
+    { name = "torchvision", specifier = ">=0.29.2" },
     { name = "transformers" },
 ]
 
