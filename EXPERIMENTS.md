@@ -59,6 +59,46 @@ Follow-ups once a mechanism looks promising (README questions 3–6):
 Newest first. Record surprises, failures and anything that changes the plan, with links to
 notebooks and result images.
 
+* **2026-12-11: r01, SDEdit (A) vs. segmentation ControlNet (B) on SD 1.5.**
+  `notebooks/r01_semantic_palette.py`; batch via `uv run python -m dogpaint.r01` (9 test paintings ×
+  prompt-only, A at strength 0.6/0.75/0.9, B at scale 0.5/1.0 × 2 seeds → `data/r01/`).
+  **Short answer to "does it work at all?": yes for the background, not yet for objects.**
+  * **B lays out the background well.** Sky, grass, sea, sand, mountains and trees land where they
+    were painted and look photographic. That already reads as "painting a scene".
+  * **B at full scale takes shapes literally.** Every crude shape becomes an object of that
+    shape: elliptical trees → green eggs or topiary, triangular mountains → white pyramids, dog
+    blobs → a dog *inside* a round frisbee, plate or pool float. At scale 0.5 this mostly goes away:
+    the dogs are natural and roughly where painted, at the cost of looser outlines.
+  * **B rewards shape-accurate strokes.** The dog *silhouette* gave a convincing dog matching the
+    painted pose at both scales, so for B the stroke has to look like the thing.
+  * **B can't tell dog from cat.** Both are ADE `animal`, so which animal goes where comes only from
+    the prompt. In `dog_and_cat` you get two cats, or a cat and a blue ball. `cloud` has no ADE class
+    and is dropped; clouds still appear, because the prompt asks for them, but not where painted.
+  * **A turns flat paint into flat illustrations.** At 0.6 almost nothing changes. At 0.75 every
+    painting becomes clean vector-style clip art that follows the layout exactly: cartoon dogs,
+    cartoon trees, cartoon mountains (appealing in its own right). At 0.9 it becomes photographic,
+    but objects drift, grow, or vanish (the cat disappears, two dogs merge). There's no strength that
+    gives both photographic *and* faithful.
+  * **Small objects work everywhere.** `tiny_dog` gives a small dog near the painted spot for every
+    mechanism.
+  * **Unpainted canvas:** with A at 0.9 it becomes more field; with B (black = "no class") it becomes
+    plausible ground such as pavement or steps. Neither leaves it alone.
+  * **Speed (FYI):** SD 1.5 is ~0.3 s per U-Net step at 512 px, ~2.5× slower than SD 2.1-based
+    models. Likely cause: head dims of 40/80/160 missing the fast attention path on MPS. With
+    guidance, it's ~16–27 s per image. Fine for now.
+
+  **What this suggests:**
+  1. **Things and stuff need different treatment.** Background regions can be crude. Objects need
+     either an accurate shape, or a mechanism where the region says *where* the object is without
+     dictating its *outline*. That's what regional attention (C) and region-wise denoising (D)
+     promise, so they are the next experiments.
+  2. **Per-concept identity matters.** A fixed label set (ADE) can't express "dog here, cat there".
+     Mechanisms keyed on text per region (C, D, E) avoid this.
+  3. **Worth trying cheaply in B:** per-concept control strength (strong for stuff, weak for things),
+     and ending control partway through sampling.
+  4. **A could become a style.** "Flat paint → clean illustration" at 0.75 might be a feature
+     ("illustration mode"), not just a failure.
+
 * **2026-12-11: Direction change.** Track B was moving toward distillation, compression and runtime
   choices before we knew whether semantic painting works or how it should behave. Track B is paused,
   and Track A starts with full, non-distilled models.
