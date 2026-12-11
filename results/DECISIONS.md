@@ -1,8 +1,29 @@
-# Model-Selection Decisions
+# Decisions
 
-Running record of what each phase decided and why. The final table (backbone, decoder,
-conditioning, step-distillation start, runtime, precision) is filled in at the end of
-Phase 5; until then this file records the gates as they're passed.
+Choices we've committed to, newest first, each with the reason and the evidence. The research
+questions themselves and day-to-day findings live in `EXPERIMENTS.md` (plan and research log).
+
+## 2026-12-11: Research first; deployment track paused
+
+**Decision:** Stop the deployment work (Track B) and start a semantic-painting proof of concept
+(Track A) with regular, non-distilled models that keep their text encoder. Work in marimo notebooks
+and judge results qualitatively first.
+
+**Why:** Track B was choosing distillation targets, runtimes and compression before we knew whether
+painting with semantic colors works, which mechanism to use, or how painting should feel. Those
+answers will shape the app, and they may overturn Track B's assumptions: a fixed palette with no
+text encoder, single-concept strokes, and a 1-step model.
+
+**What this means for the decisions below:** The Track B decisions (Phases 1–4) are *provisional
+engineering findings*, not commitments. They are measured and worth keeping, but only the eval-set
+tooling carries straight into Track A. Revisit the rest once Track A has picked a mechanism.
+
+---
+
+# Track B: Deployment feasibility (paused)
+
+The decisions below were made for single-concept "dog" brushing with 1-step distilled models and a
+50 ms real-time budget on the Mac. Phases are in order.
 
 ## Phase 1: Eval set (`notebooks/01_brush_generator.py`)
 
@@ -105,3 +126,25 @@ notebook's "Try it by hand" view:
 detection metrics (IoU, found rate) under-count. Compare configs against
 `__target__`, not against 1.0. CLIP P(dog) and the detection metrics disagree on some
 samples (e.g. a clear dog face cropped by the blend scores P(dog)=0.86 but IoU 0).
+
+## Phase 4 (partial): Runtimes
+
+Static 256 px, fp16, SDXS-512 U-Net + TAESD, one update (encode + 1 step + decode).
+Accuracy is PSNR against PyTorch fp32.
+
+| Runtime | U-Net | Encode | Decode | Total | U-Net accuracy |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Core AI, Neural Engine | 16.5 ms | 3.7 ms | 8.2 ms | **28.5 ms** | 45 dB |
+| Core AI, GPU | 24.5 ms | 6.6 ms | 5.1 ms | 36.1 ms | 87.5 dB |
+| PyTorch MPS (Phase 2) | 24.0 ms | 5.2 ms | 6.4 ms | 35.6 ms | — |
+| MLX | 29.2 ms | 6.0 ms | 6.8 ms | 42.0 ms | 83.6 dB |
+
+* **Toolchain:** Core AI (`coreai-torch` + `coreai-build`) replaces coremltools. **Target:** Mac only.
+  **App runtime:** undecided, so Core AI and MLX are measured equally.
+* The Neural Engine is fastest, but its 45 dB U-Net accuracy is below the ~50 dB usually expected
+  for fp16. Whether that shows in images was not checked.
+* Compression probes on the U-Net: int8 per-channel is 313 MB (2×) at 51 dB; 6-bit palettization is
+  236 MB (2.65×) at 45 dB. The full sweep was not run (≈1.5 h, mostly palettization).
+* Export notes: nearest-neighbor upsampling is rewritten as `repeat_interleave` to keep it on the
+  GPU. SDXS's U-Net has no middle block and uses `only_cross_attention` at its top level; the MLX port
+  needed both.

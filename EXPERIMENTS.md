@@ -1,129 +1,94 @@
-# Model-Selection Experiments
+# Experiments: Plan and Research Log
 
-The goal is to choose the **backbone, conditioning approach, autoencoder, step-distillation starting point, and runtime** before training anything. Every decision below is made by measuring on the target machine (M4 Pro, 64 GB) rather than relying on paper numbers.
+Two tracks. **Track A** (active) asks whether painting with semantic colors works and how it should
+feel. **Track B** (paused) asked how a fast on-device version could be built. It ran first, and its
+results wait in `results/DECISIONS.md` until Track A says what is worth making fast.
 
-Notebooks are **marimo** (`notebooks/*.py`, run with `uv run marimo edit`). Shared code goes in a small package so the notebooks stay thin and the numbers stay comparable.
+Notebooks are **marimo** (`uv run marimo edit notebooks/<name>.py`). Track A notebooks are numbered
+`r01`, `r02`, …; Track B's are `00`–`03`.
 
 ---
 
-## Working Assumptions (change these if they're wrong)
+## Track A: Semantic painting proof of concept (active)
 
-| Assumption | Default | Why it matters |
+### Ground rules
+
+* **Model:** a regular, non-distilled Stable Diffusion with its text encoder: **SD 1.5 at 512×512**
+  first, for the broadest choice of ControlNets, adapters and inpainting variants; **SDXL** if quality
+  becomes the bottleneck. Use a standard sampler at 20–30 steps, with classifier-free guidance.
+* **Speed doesn't matter yet.** A few seconds per image on the M4 Pro is fine. Don't optimize until a
+  result is worth optimizing.
+* **Judge by eye first.** Every notebook shows the painted map next to the output and has a canvas for
+  free painting. Numbers come later and answer specific questions.
+
+### Shared pieces to build (in `dogpaint/`, as notebooks need them)
+
+* **Semantic palette:** a small table of `concept → (display color, prompt text)`, e.g.
+  `dog → brown, "a dog"`. Converts a painted RGB map into one mask per concept by nearest palette
+  color, tolerating anti-aliased stroke edges.
+* **Palette canvas:** a version of `PaintCanvas` with concept buttons instead of a color picker, plus
+  an eraser. Painted maps can be saved and reloaded.
+* **Test paintings:** 6–10 fixed layouts drawn in code so results are comparable across mechanisms,
+  for example:
+  sky over grass with a dog in the middle · two dogs · dog and cat side by side · a beach (sky, sea,
+  sand) · clouds in a sky · a tiny dog in a big field · a dog-shaped silhouette vs. a crude blob of the
+  same size.
+
+### Experiments
+
+| # | Notebook | Question | What it does |
+| :--- | :--- | :--- | :--- |
+| r01 | `r01_semantic_palette.py` | Does the simplest thing work? | Palette + canvas. Mechanism **A** (SDEdit from the painted colors, one combined prompt) vs. **B** (segmentation ControlNet, with palette concepts mapped to ADE20K classes) on the test paintings |
+| r02 | `r02_regional_attention.py` | Can any concept be tied to any region? | Mechanism **C**: cross-attention masking ("paint with words"). Sweep how strongly regions are enforced and for how many steps |
+| r03 | `r03_region_denoising.py` | Does per-region denoising give cleaner regions? | Mechanism **D**: MultiDiffusion-style per-region predictions combined by mask each step; look at seams and coherence |
+| r04 | `r04_incremental_inpainting.py` | What is it like to paint *incrementally*? | Mechanism **E**: each new stroke inpaints only its region with its concept; earlier content stays put |
+| r05 | `r05_compare.py` | Which mechanism wins, and where? | Grid of all mechanisms × test paintings, plus light metrics: **layout agreement** (a semantic segmenter's map of the output vs. the painted map) and **per-region concept score** (CLIP on each region) |
+
+Follow-ups once a mechanism looks promising (README questions 3–6):
+
+* **Appearance:** does the painted color shade the result (a brown vs. a white dog region)? Can a
+  concept carry modifiers ("a sleeping dog")?
+* **Stroke precision:** blob vs. silhouette vs. outline. Reuse the Phase 1 brush generator to make
+  crude versions of real COCO masks.
+* **Unpainted space:** invent a background, keep the canvas, or treat it as a "background" concept?
+* **Interaction:** whole-image vs. local regeneration, seed locking for stability between strokes,
+  erasing and overpainting.
+
+### Research log
+
+Newest first. Record surprises, failures and anything that changes the plan, with links to
+notebooks and result images.
+
+* **2026-12-11: Direction change.** Track B was moving toward distillation, compression and runtime
+  choices before we knew whether semantic painting works or how it should behave. Track B is paused,
+  and Track A starts with full, non-distilled models.
+* **2026-12-11 (from Track B, Phase 3): single-concept brushing with a 1-step model.** Painting a
+  crude dog-colored blob and asking SDXS for "a photo of a dog" produced a recognizable dog only about
+  a third of the time. The common failures say something about the research problem itself:
+  * **It ignores the shape.** The model draws *a* dog (often a front-facing head shot) instead of
+    the painted pose, and the mask then crops it. → Shape adherence needs real spatial conditioning,
+    not just a starting image (mechanisms B–E).
+  * **It wants to paint a scene.** Outside the stroke it generates sky, grass or a studio backdrop.
+    → Painting a *whole* scene of concepts, as Track A does, may suit the model better than isolated
+    objects on blank canvas.
+  * **Low-contrast strokes fail.** Gray-on-gray blobs become unrelated objects. → With SDEdit, the
+    painted colors matter as much as the prompt (README question 3).
+
+---
+
+## Track B: Deployment feasibility (paused 2026-12-11)
+
+Single-concept "dog" brushing with 1-step distilled models, aimed at a real-time Mac app. Details and
+numbers are in `results/DECISIONS.md`.
+
+| Phase | Notebook / code | Outcome |
 | :--- | :--- | :--- |
-| Latency budget per stroke update | **≤ 50 ms end-to-end** (encode → denoise → decode), stretch goal 33 ms | Rules backbones in or out |
-| Patch size | **256×256** primary, 512×512 secondary | Determines latent size and per-step cost |
-| Concept palette | `dog` first; `cat`, `cloud`, `erase` later | Keeps the data and evals small |
-| Steps | 1–2 at inference | Pick backbones that already work at 1–4 steps |
+| 0. Setup | `00_env_check.py` | uv project, timing harness |
+| 1. Data + brush generator | `01_brush_generator.py`, `dogpaint/brush.py` | 200-dog eval set with synthetic crude brushes (reusable for Track A stroke-precision tests) |
+| 2. Latency sweep | `02_latency.py` | SDXS-512 + TAESD ≈ 36 ms per update at 256 px on PyTorch MPS; Sana and full VAE far too slow |
+| 3. Zero-training quality | `03_sdedit_quality.py` | Best 1-step result: dog detected in 34% of samples (vs. 79% for real dogs); failure modes in the research log above |
+| 4. Runtimes (partial) | `dogpaint/export_coreai.py`, `dogpaint/mlx_sd/`, `dogpaint/compress.py` | fp16 at 256 px: Core AI Neural Engine 28.5 ms, Core AI GPU 36 ms, MLX 42 ms; compression sweep not run |
 
----
-
-## Phase 0 — Setup (½ day)
-
-* `uv init` the project with dependencies `torch`, `diffusers`, `transformers`, `accelerate`, `mlx`, `coremltools`, `marimo`, `pycocotools`, `open_clip_torch`, `lpips`, `pillow`, `numpy`, `polars`.
-* Layout:
-  ```
-  dogpaint/          # shared code
-    models.py        # loaders: one function per candidate backbone / decoder
-    bench.py         # timing harness (warmup, MPS sync, median/p90)
-    brush.py         # synthetic crude-brush generator
-    metrics.py       # CLIP score, LPIPS, mask leakage, background hallucination
-  notebooks/         # marimo notebooks, one per experiment
-  data/              # gitignored
-  results/           # CSV/parquet per experiment (committed); images gitignored
-  ```
-* `bench.py` must call `torch.mps.synchronize()` around timed regions and discard the first few runs. Otherwise MPS numbers are meaningless.
-
----
-
-## Phase 1 — Data Slice + Brush Generator (½–1 day, can run alongside Phase 2)
-
-Needed for every quality experiment and later for training, so it gets built first.
-
-* Pull the COCO 2017 `dog` instances (val set first, ~200 images; train set later) with masks.
-* `brush.py`: from GT mask + image → crude brush stroke via morphological dilation, Gaussian blur, and color quantization (k-means to 2–4 colors), with randomized strength. Also produce the neutral-background composite of the cutout.
-* Notebook **`01_brush_generator.py`**: sliders for dilation/blur/quantization; side-by-side GT / brush / composite. **Output:** frozen generator parameters + a fixed 200-sample eval set.
-
----
-
-## Phase 2 — Latency Sweep (1–2 days)
-
-**Question:** which backbone + decoder combinations can fit the budget at all?
-
-**Backbone candidates (all with off-the-shelf few-step weights):**
-
-| Candidate | Why it's in the running | Notes |
-| :--- | :--- | :--- |
-| **SD-Turbo** (SD 2.1, ADD-distilled) | 1-step baseline, well supported in diffusers and MLX | ~865M U-Net; reference point |
-| **SDXS-512** | Built specifically for 1-step real-time use; tiny U-Net | Ships with a matching tiny VAE |
-| **BK-SDM-Tiny** (+ LCM-LoRA) | Pruned SD 1.x; easy to distill further | Needs LCM-LoRA for few steps |
-| **Sana-0.6B / Sana-Sprint** | DiT + 32× DC-AE → very small latents | Check whether a tiny decoder exists for DC-AE; DiT attention may be harder to run on the ANE |
-| *(upper bound)* SDXL-Turbo | Shows the quality ceiling | Expected to miss the budget |
-
-**Decoder candidates:** full SD VAE, TAESD (TAESDXL for SDXL), SDXS tiny VAE, and DC-AE (for Sana).
-
-**Measure** (PyTorch MPS, fp16, batch 1, at 256 and 512): text-embedding lookup (verify the precomputed `embeddings.pt` is identical to live encoding), encode, a single denoise step, decode, and total time for 1 and 2 steps. Also record peak memory.
-
-Notebook **`02_latency.py`**: runs the sweep and writes `results/latency.parquet`, with an interactive bar chart of the stacked stage times against the budget line.
-
-**Decision gate:** keep the 2–3 combos whose 1-step total time is under ~2× budget on MPS. Core ML/MLX should recover a good chunk of that, so near misses survive to Phase 4.
-
----
-
-## Phase 3 — Zero-Training Quality on the Real Loop (2–3 days)
-
-**Question:** how good is the SDEdit paint loop with off-the-shelf weights, and how much does domain training need to fix?
-
-* Run the README §3 loop (crop → noise to strength *s* → 1–2 steps with `"dog"` → feathered alpha blend) over the 200-sample eval set.
-* Sweep strength `s ∈ {0.5, 0.6, 0.7, 0.8}` × steps `{1, 2}` × each surviving backbone.
-* **Metrics** (`metrics.py`):
-  * **Concept fidelity:** CLIP score vs. "a photo of a dog" inside the mask.
-  * **Silhouette adherence:** IoU between the brush mask and a segmenter's dog mask on the output.
-  * **Leakage:** pixel change outside the mask (before blending — this shows what the model *wants* to do).
-  * **Background hallucination:** non-dog segments created inside the context margin.
-  * **LPIPS** vs. the GT cutout (loose, since many outputs are valid).
-* Notebook **`03_sdedit_quality.py`**: image grid that filters by backbone/strength/steps, plus a metrics table. Add a simple drawing canvas (an anywidget inside marimo) to try strokes by hand. Eyeballing this matters as much as the numbers.
-
-**Output:** a quality-vs-latency scatter per combo, and a list of failure modes (e.g., "adds grass," "loses the silhouette at s<0.6"). Those failure modes become the training targets for Stage 1.
-
----
-
-## Phase 4 — Runtime Feasibility: Core ML vs. MLX (2–3 days)
-
-**Question:** can the leading 1–2 combos actually run fast on device, and on which compute unit?
-
-* **MLX:** port/run via `mlx-examples` stable_diffusion (it supports SD-Turbo). Measure fp16, then 8-bit and 4-bit weight quantization.
-* **Core ML:** convert the U-Net/DiT and the decoder with `coremltools` (Apple's `ml-stable-diffusion` converters are a starting point). Compare `CPU_AND_NE` vs. `CPU_AND_GPU`, fp16 vs. W8 vs. W4 palettized, and keep the conditioning projections and norms in FP16 per the README.
-* Check the ANE op coverage early, since unsupported ops silently fall back to the CPU. Use Xcode's Core ML performance report to confirm placement.
-* Re-run a 50-sample subset of the Phase 3 metrics on the quantized outputs to catch quality loss.
-
-Notebook **`04_runtime.py`** produces a comparison table of the runtime × precision × compute unit for each combo, showing latency and quality delta.
-
-**Decision gate:** pick **one backbone + one decoder + one runtime** as the target for Stages 1–3 of the training plan.
-
----
-
-## Phase 5 — Conditioning Approach Spike (1–2 days, after Phase 4)
-
-**Question:** is SDEdit + mask blending enough, or do we need the 9-channel inpaint input or a T2I-Adapter?
-
-* Compare, on the chosen backbone where weights exist:
-  * (a) SDEdit + blend (Phase 3 baseline)
-  * (b) a pretrained inpainting variant (e.g., SD 2 inpainting with LCM-LoRA), as a stand-in for the 9-channel design
-  * (c) a pretrained sketch T2I-Adapter (SD 1.5/SDXL)
-* Use the same metrics, with emphasis on leakage and silhouette adherence.
-
-**Output:** a conditioning choice, plus an estimate of what has to be trained from scratch (e.g., "add a 9-ch input conv to SDXS and fine-tune").
-
----
-
-## Deliverable
-
-`results/DECISIONS.md` has one table recording the chosen backbone, decoder, conditioning, step-distillation starting point, runtime, and precision. Each row links to the notebook and numbers that justify it. That table is the handoff into README §2 Stage 1 (domain fine-tuning).
-
-**Rough total:** ~1.5–2 weeks of part-time work. Phases 1 and 2 can run in parallel.
-
-## Open Questions
-
-1. Is ≤ 50 ms the right budget, or is ~100 ms (one update per stroke segment) acceptable? That changes which backbones are viable.
-2. Is the final app native (Swift + Core ML) or Python/MLX? If it's native, Phase 4 should weight Core ML/ANE results heavily.
-3. Is canvas resolution fixed? That affects whether 512 patches matter at all.
+**If resumed:** finish Phase 4 (compression sweep, and image quality of the Neural Engine's lower-precision
+output), then Phase 5 (conditioning approach). Both should be re-scoped around whatever mechanism Track A
+picks. A fixed palette with no text encoder, and a 1-step model, may not survive Track A's findings.
