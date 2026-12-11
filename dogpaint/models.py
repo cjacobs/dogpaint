@@ -72,6 +72,13 @@ LORAS: dict[str, Candidate] = {
 }
 
 
+def snapshot_dir(repo: str) -> Path:
+    """Local Hugging Face cache directory for ``repo`` (already downloaded)."""
+    from huggingface_hub import snapshot_download
+
+    return Path(snapshot_download(repo, allow_patterns=["*.json"]))
+
+
 def device() -> str:
     """Preferred torch device on this machine."""
     return "mps" if torch.backends.mps.is_available() else "cpu"

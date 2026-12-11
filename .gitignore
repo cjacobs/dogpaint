@@ -14,3 +14,5 @@ results/**/*.jpg
 results/**/images/
 *.mlpackage/
 *.mlmodelc/
+*.aimodel/
+*.aimodel

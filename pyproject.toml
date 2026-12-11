@@ -24,6 +24,8 @@ dependencies = [
     "polars",
     "pyarrow",
     "torchvision>=0.29.2",
+    "coreai-torch>=0.4.4",
+    "coreai-opt>=0.5.0",
 ]
 
 [dependency-groups]
@@ -38,6 +40,7 @@ packages = ["dogpaint"]
 
 [tool.ruff]
 line-length = 100
+extend-exclude = ["dogpaint/mlx_sd/unet.py"]  # vendored from mlx-examples
 
 [tool.ruff.lint.per-file-ignores]
 # marimo: a bare trailing expression is a cell's output; generated cells end in `return`.

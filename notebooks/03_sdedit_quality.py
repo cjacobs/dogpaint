@@ -19,9 +19,27 @@ def _():
     from dogpaint.models import free_memory, load_autoencoder, load_backbone
     from dogpaint.paint import blend, sdedit
     from dogpaint.phase3 import OUT, config_name, summarize
-    return (DATA, OUT, PaintCanvas, RESULTS, alt, blend, config_name, free_memory,
-            functools, load_autoencoder, load_backbone, load_eval_set, mo, np, pl,
-            sdedit, summarize, to_arrays)
+
+    return (
+        DATA,
+        OUT,
+        PaintCanvas,
+        RESULTS,
+        alt,
+        blend,
+        config_name,
+        free_memory,
+        functools,
+        load_autoencoder,
+        load_backbone,
+        load_eval_set,
+        mo,
+        np,
+        pl,
+        sdedit,
+        summarize,
+        to_arrays,
+    )
 
 
 @app.cell
@@ -38,7 +56,6 @@ def _(mo):
     and **`__target__`** (the real dog cutout). Run the sweep with
     `uv run python -m dogpaint.phase3`.
     """)
-    return
 
 
 @app.cell
@@ -64,7 +81,6 @@ def _(mo):
     | `leakage` | Mean change outside the stroke *before* blending (0–1) | ↓ |
     | `lpips` | Perceptual distance to the real cutout (loose: many dogs are valid) | ↓ |
     """)
-    return
 
 
 @app.cell
@@ -121,7 +137,6 @@ def _(ae_pick, alt, backbones, lat, metric, mo, pl, summary):
               f"`__brush__` = {calib.filter(pl.col('backbone') == '__brush__')[metric.value].item():.3f}. "
               "Black dashed line: the 50 ms budget."),
     ])
-    return
 
 
 @app.cell
@@ -131,7 +146,6 @@ def _(mo, pl, summary):
         mo.ui.table(summary.drop("config").with_columns(pl.selectors.float().round(3)),
                     selection=None, page_size=25),
     ])
-    return
 
 
 @app.cell
@@ -149,8 +163,22 @@ def _(backbones, mo):
 
 
 @app.cell
-def _(DATA, OUT, config_name, g_ae, g_bb, g_n, g_s, g_sort, g_start, load_eval_set, mo,
-      np, pl, raw):
+def _(
+    DATA,
+    OUT,
+    config_name,
+    g_ae,
+    g_bb,
+    g_n,
+    g_s,
+    g_sort,
+    g_start,
+    load_eval_set,
+    mo,
+    np,
+    pl,
+    raw,
+):
     from PIL import Image
 
     _, samples = load_eval_set(DATA / "eval" / "dog_256")
@@ -179,7 +207,6 @@ def _(DATA, OUT, config_name, g_ae, g_bb, g_n, g_s, g_sort, g_start, load_eval_s
         mo.md("Columns: " + " | ".join(f"`{h}`" for h in header)),
         mo.image(np.concatenate(rows, 0)) if rows else mo.md("_nothing selected_"),
     ])
-    return
 
 
 @app.cell
@@ -191,7 +218,6 @@ def _(mo):
     the stroke into a dog. The first stroke after changing the model takes a few
     seconds to load it.
     """)
-    return
 
 
 @app.cell
@@ -215,12 +241,26 @@ def _(free_memory, functools, load_autoencoder, load_backbone):
     @functools.lru_cache(maxsize=2)
     def get_ae(key):
         return load_autoencoder(key)
+
     return get_ae, get_backbone
 
 
 @app.cell
-def _(blend, canvas, get_ae, get_backbone, live_ae, live_bb, live_concept, live_n,
-      live_s, mo, np, sdedit, to_arrays):
+def _(
+    blend,
+    canvas,
+    get_ae,
+    get_backbone,
+    live_ae,
+    live_bb,
+    live_concept,
+    live_n,
+    live_s,
+    mo,
+    np,
+    sdedit,
+    to_arrays,
+):
     import time
 
     arrs = to_arrays(canvas.value.get("png", ""))
@@ -241,6 +281,10 @@ def _(blend, canvas, get_ae, get_backbone, live_ae, live_bb, live_concept, live_
         mo.vstack([canvas, live_bb, live_ae, live_s, live_n, live_concept]),
         result,
     ], justify="start", gap=2)
+
+
+@app.cell
+def _():
     return
 
 
