@@ -59,6 +59,53 @@ Follow-ups once a mechanism looks promising (README questions 3–6):
 Newest first. Record surprises, failures and anything that changes the plan, with links to
 notebooks and result images.
 
+* **2026-12-11: r02, regional attention (C) on SD 1.5.**
+  `notebooks/r02_regional_attention.py`; code in `dogpaint/regional.py`; batch via
+  `uv run python -m dogpaint.r02` (9 paintings × 4 configs × 2 seeds → `data/r02/`, compared
+  against r01's prompt-only / A / B images with the same prompts and seeds).
+  **Short answer: paint-with-words is the first mechanism that puts *which* object *where*,
+  while staying photographic. But the control is soft.**
+  * **Paint-with-words, w = 0.4 (eDiff-I default) is the sweet spot.** It uses one scene prompt;
+    each region boosts its own words by `w·log(1+σ)·max(logits)`.
+    * `dog_and_cat` seed 0: dog left, cat right, as painted. Neither A nor B could do this.
+      Seed 1: the cat is placed right, but the dog is small.
+    * `two_dogs`: two dogs in roughly the painted spots, both seeds.
+    * Trees land at the sides, and the sky/sea/sand bands and mountain band follow the paint.
+  * **The weight range is narrow.**
+    * w = 0.2 is nearly identical to prompt-only.
+    * w = 0.6 already turns hazy and washed out, with streaky clouds and odd props.
+    * w ≥ 1 breaks into texture soup (smoke tests).
+    * Out-of-region suppression does almost nothing, because the BOS token dominates attention anyway.
+  * **Soft control:** objects come out smaller than painted and sit only near their blob, and the
+    tiny dog is sometimes lost. Stroke *shape* is ignored: the silhouette painting gives a generic
+    dog, not the painted pose. Boosting "blue sky" over the sky region tends to fill it with
+    mackerel-cloud texture.
+  * **Separate prompts per region (each region sees only "a photo of a dog" for the first half of
+    the steps):** coherent images with good background layout, but objects often go missing
+    (one dog of two, the dog of dog+cat, the beach dog in seed 1). A small region attending only to
+    a full-sentence prompt doesn't reliably make the object. Diagnostic: red/blue halves land exactly
+    where painted, so the masks are right; the failure is semantic, not spatial. In this exclusive
+    mode the `cross` boost is a no-op, because softmax ignores a constant shift.
+  * **Biasing self-attention (DenseDiffusion-style) failed on plain SD 1.5:**
+    * Low-resolution layers produce magenta skies and smeared blobs.
+    * Applying it to the conditional branch only is catastrophic, because CFG amplifies the
+      difference between the branches.
+    * High-resolution layers only is harmless but has no effect.
+    (The DenseDiffusion paper scales its bias by the score range and adds a time decay; not tried.)
+  * **Speed:** paint-with-words computes cross-attention by hand; it's ~13 s per image, the same as
+    plain txt2img.
+
+  **What this suggests:**
+  1. **Two complementary controls:** B (seg ControlNet, low scale) is good at *stuff* layout;
+     paint-with-words is good at *object identity and rough placement*. Combining them, using
+     ControlNet for the background classes and PwW tokens for things, is the obvious next test.
+  2. **Position is controllable; size and shape are not.** If the app's promise is "paint a dog
+     *here*", that works. "Paint *this* dog shape" needs A or B with an accurate silhouette, or the
+     region-wise denoising of D.
+  3. **For D (MultiDiffusion-style):** the separate-prompt failure (small regions don't make
+     objects) is a warning. D should let object regions borrow context from the whole image
+     (bootstrapping / background mixing in the early steps).
+
 * **2026-12-11: r01, SDEdit (A) vs. segmentation ControlNet (B) on SD 1.5.**
   `notebooks/r01_semantic_palette.py`; batch via `uv run python -m dogpaint.r01` (9 test paintings ×
   prompt-only, A at strength 0.6/0.75/0.9, B at scale 0.5/1.0 × 2 seeds → `data/r01/`).
