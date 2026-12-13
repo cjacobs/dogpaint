@@ -12,10 +12,10 @@ def _():
     import numpy as np
     from PIL import Image
 
-    from dogpaint import regional
+    from dogpaint import regional, sd15
     from dogpaint.canvas import SemanticCanvas, from_data_url, png_data_url
     from dogpaint.r01 import OUT as R01
-    from dogpaint.r02 import CONFIGS
+    from dogpaint.r02 import CONFIGS, pww_controlnet
     from dogpaint.r02 import OUT as R02
     from dogpaint.semantic import PALETTE, compose_prompt, present, test_paintings, to_labels
 
@@ -33,7 +33,9 @@ def _():
         np,
         png_data_url,
         present,
+        pww_controlnet,
         regional,
+        sd15,
         test_paintings,
         to_labels,
     )
@@ -59,6 +61,11 @@ def _(mo):
       (*"a photo of a dog"*) for the first half of the steps; unpainted pixels see the scene
       prompt.
 
+    * **Paint-with-words + ControlNet (`CB_*`)**: paint-with-words places the objects, and the
+      segmentation ControlNet (scale 0.5/0.8) lays out the background. In the ControlNet map,
+      objects are either their ADE class (`class`), a no-class hole (`hole`), or painted over
+      with the surrounding background (`fill`, so the ControlNet doesn't dictate their shape).
+
     Baseline columns come from r01: the same prompt and seeds with no layout (`prompt`),
     SDEdit (`A_s075`) and segmentation ControlNet (`B_c050`).
     """)
@@ -74,7 +81,8 @@ def _(CONFIGS, R02, json, mo):
     pick_paintings = mo.ui.multiselect(names, value=names[:4], label="paintings")
     pick_configs = mo.ui.multiselect(baseline + [f"r02/{c}" for c in CONFIGS],
                                      value=["r01/prompt", "r01/B_c050", "r02/C_pww_w04",
-                                            "r02/C_sep_stop05"], label="configs")
+                                            "r02/CB_fill_c05", "r02/CB_class_c05"],
+                                     label="configs")
     pick_seed = mo.ui.dropdown(["0", "1"], value="0", label="seed")
     mo.hstack([pick_paintings, pick_configs, pick_seed], justify="start", gap=2, wrap=True)
     return pick_configs, pick_paintings, pick_seed, prompts
@@ -99,6 +107,44 @@ def _(Image, R01, R02, mo, np, pick_configs, pick_paintings, pick_seed, prompts)
         for _n in pick_paintings.value
     ]
     mo.vstack([mo.md("Columns: painted · " + " · ".join(pick_configs.value)), *_rows])
+    return
+
+
+@app.cell
+def _(mo):
+    mo.md("""
+    ## Control: plain text-to-image
+
+    A standard SD 1.5 generation from a prompt alone, with no painting and no regional tricks.
+    Use it to see what the model does with a prompt by itself, at the same seed, steps and
+    guidance as a painted run.
+    """)
+    return
+
+
+@app.cell
+def _(mo):
+    t2i_prompt = mo.ui.text_area(value="a photo of a dog and a cat, green grass, blue sky",
+                                 label="prompt", full_width=True, rows=2)
+    t2i_negative = mo.ui.text(value="low quality, blurry, deformed, distorted, watermark, text",
+                              label="negative prompt", full_width=True)
+    t2i_steps = mo.ui.slider(10, 50, step=5, value=25, label="steps")
+    t2i_guidance = mo.ui.slider(1.0, 12.0, step=0.5, value=7.5, label="guidance")
+    t2i_seed = mo.ui.number(0, 10_000, value=0, label="seed")
+    t2i_go = mo.ui.run_button(label="Generate (≈13 s)")
+    mo.vstack([t2i_prompt, t2i_negative,
+               mo.hstack([t2i_steps, t2i_guidance, t2i_seed, t2i_go], justify="start", gap=2)])
+    return t2i_go, t2i_guidance, t2i_negative, t2i_prompt, t2i_seed, t2i_steps
+
+
+@app.cell
+def _(mo, sd15, t2i_go, t2i_guidance, t2i_negative, t2i_prompt, t2i_seed, t2i_steps):
+    mo.stop(not t2i_go.value, mo.md("_Enter a prompt, then Generate._"))
+    with mo.status.spinner("generating…"):
+        _img = sd15.txt2img(t2i_prompt.value, negative=t2i_negative.value,
+                            seed=int(t2i_seed.value), steps=t2i_steps.value,
+                            guidance=t2i_guidance.value)
+    mo.image(_img, width=512)
     return
 
 
@@ -132,8 +178,13 @@ def _(canvas, load_btn, load_pick, png_data_url, tests):
 
 @app.cell
 def _(mo):
-    variant = mo.ui.radio(["paint-with-words", "separate prompts"], value="paint-with-words",
+    variant = mo.ui.radio(["paint-with-words + ControlNet", "paint-with-words",
+                           "separate prompts"], value="paint-with-words + ControlNet",
                           label="variant")
+    things = mo.ui.radio(["fill", "class", "hole"], value="fill",
+                         label="objects in ControlNet map (fill = natural shape, "
+                               "class/hole = follow painted shape)")
+    cscale = mo.ui.slider(0.0, 1.5, step=0.1, value=0.5, label="ControlNet scale")
     w = mo.ui.slider(0.0, 1.0, step=0.05, value=0.4, label="PwW weight w")
     stop = mo.ui.slider(0.1, 1.0, step=0.1, value=1.0,
                         label="stop (fraction of steps with regional bias)")
@@ -141,7 +192,7 @@ def _(mo):
     guidance = mo.ui.slider(1.0, 12.0, step=0.5, value=7.5, label="guidance")
     seed = mo.ui.number(0, 10_000, value=0, label="seed")
     go = mo.ui.run_button(label="Generate (≈15 s)")
-    return go, guidance, seed, steps, stop, variant, w
+    return cscale, go, guidance, seed, steps, stop, things, variant, w
 
 
 @app.cell
@@ -154,21 +205,57 @@ def _(canvas, compose_prompt, from_data_url, mo, present, to_labels):
 
 
 @app.cell
-def _(canvas, go, guidance, load_btn, load_pick, mo, prompt, seed, steps, stop, variant, w):
+def _(
+    canvas,
+    cscale,
+    go,
+    guidance,
+    load_btn,
+    load_pick,
+    mo,
+    prompt,
+    seed,
+    steps,
+    stop,
+    things,
+    variant,
+    w,
+):
     mo.hstack([
         mo.vstack([mo.hstack([load_pick, load_btn], justify="start"), canvas]),
-        mo.vstack([variant, w, stop, steps, guidance, seed, prompt, go]),
+        mo.vstack([variant, w, things, cscale, stop, steps, guidance, seed, prompt, go]),
     ], justify="start", gap=3, widths=[1, 1])
     return
 
 
 @app.cell
-def _(go, guidance, labels, mo, np, painted, prompt, regional, seed, steps, stop, variant, w):
+def _(
+    cscale,
+    go,
+    guidance,
+    labels,
+    mo,
+    np,
+    painted,
+    prompt,
+    pww_controlnet,
+    regional,
+    seed,
+    steps,
+    stop,
+    things,
+    variant,
+    w,
+):
     mo.stop(not go.value or labels is None, mo.md("_Paint or load a painting, then Generate._"))
     _kw = {"seed": int(seed.value), "steps": steps.value, "guidance": guidance.value,
            "stop": stop.value}
     with mo.status.spinner("generating…"):
-        if variant.value == "paint-with-words":
+        if variant.value == "paint-with-words + ControlNet":
+            _img = pww_controlnet(labels, things=things.value, scale=cscale.value, w=w.value,
+                                  prompt=prompt.value, **_kw)
+            _note = f"region words: {regional.generate_tokens.last_token_sets}"
+        elif variant.value == "paint-with-words":
             _img = regional.generate_tokens(labels, w=w.value, prompt=prompt.value, **_kw)
             _note = f"region words: {regional.generate_tokens.last_token_sets}"
         else:

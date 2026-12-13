@@ -35,6 +35,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from diffusers.models.attention_processor import AttnProcessor2_0
+from PIL import Image
 
 from dogpaint import sd15
 from dogpaint.semantic import PALETTE, Concept, compose_prompt, present
@@ -286,9 +287,14 @@ def generate_tokens(labels: np.ndarray, *, w: float = 0.4, suppress: bool = True
                     stop: float = 1.0, prompt: str | None = None,
                     phrases: dict[str, list[str]] | None = None, seed: int = 0,
                     steps: int = 25, guidance: float = 7.5, negative: str = sd15.NEGATIVE,
-                    palette: list[Concept] = PALETTE) -> np.ndarray:
-    """Paint-with-words on a label map with one shared prompt (default ``compose_prompt``)."""
-    pipe = sd15.base()
+                    palette: list[Concept] = PALETTE, control: np.ndarray | None = None,
+                    control_scale: float = 0.5, control_end: float = 1.0) -> np.ndarray:
+    """Paint-with-words on a label map with one shared prompt (default ``compose_prompt``).
+
+    With ``control`` (an ADE20K map, ``semantic.to_ade``), the segmentation ControlNet also
+    steers the layout; paint-with-words applies to the U-Net's cross-attention only.
+    """
+    pipe = sd15.base() if control is None else sd15.seg()
     concepts = present(labels, palette)
     prompt = prompt or compose_prompt(labels, palette)
     phrases = phrases or {}
@@ -315,7 +321,10 @@ def generate_tokens(labels: np.ndarray, *, w: float = 0.4, suppress: bool = True
         sched.set_timesteps(steps)
         state.sigma = float(sched.sigmas[0])
         h, wd = labels.shape
-        out = pipe(prompt, negative_prompt=negative, num_inference_steps=steps,
+        extra = {} if control is None else {
+            "image": Image.fromarray(control), "controlnet_conditioning_scale": control_scale,
+            "control_guidance_end": control_end}
+        out = pipe(prompt, negative_prompt=negative, num_inference_steps=steps, **extra,
                    guidance_scale=guidance, height=h, width=wd,
                    generator=torch.Generator("cpu").manual_seed(seed),
                    callback_on_step_end=on_step)

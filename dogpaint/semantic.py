@@ -125,9 +125,25 @@ def compose_prompt(labels: np.ndarray, palette: list[Concept] = PALETTE,
     return template.format(things=t, stuff=s).strip()
 
 
-def to_ade(labels: np.ndarray, palette: list[Concept] = PALETTE) -> tuple[np.ndarray, list[str]]:
+def to_ade(labels: np.ndarray, palette: list[Concept] = PALETTE, things: str = "class"
+           ) -> tuple[np.ndarray, list[str]]:
     """Labels -> ADE20K-colored control image. Unpainted and concepts without an ADE class
-    become black (no class). Returns the image and the keys that had no ADE class."""
+    become black (no class). Returns the image and the keys that had no ADE class.
+
+    ``things`` says what countable objects become in the map:
+    ``"class"`` their ADE class (dog -> animal), ``"hole"`` black (no class, left to another
+    mechanism), ``"fill"`` the nearest surrounding stuff (as if the object weren't there).
+    """
+    if things != "class":
+        thing_idx = [i for i, c in enumerate(palette) if c.thing]
+        is_thing = np.isin(labels, thing_idx)
+        if things == "fill" and is_thing.any() and (~is_thing).any():
+            from scipy.ndimage import distance_transform_edt
+
+            _, (iy, ix) = distance_transform_edt(is_thing, return_indices=True)
+            labels = labels[iy, ix]
+        else:
+            labels = np.where(is_thing, UNPAINTED, labels)
     out = np.zeros((*labels.shape, 3), np.uint8)
     dropped = []
     for i, c in enumerate(palette):

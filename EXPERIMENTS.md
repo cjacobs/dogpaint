@@ -59,6 +59,37 @@ Follow-ups once a mechanism looks promising (README questions 3–6):
 Newest first. Record surprises, failures and anything that changes the plan, with links to
 notebooks and result images.
 
+* **2026-12-11: r02b, paint-with-words + segmentation ControlNet (C + B).**
+  Same notebook (`r02_regional_attention.py`, variant "paint-with-words + ControlNet"); configs
+  `CB_*` in `dogpaint/r02.py` (9 paintings × 4 configs × 2 seeds). Paint-with-words (w = 0.4)
+  runs on the U-Net's cross-attention; the ControlNet sees the ADE map. In that map, objects are
+  either their class (`class`: dog → animal), a no-class hole (`hole`), or painted over with the
+  nearest background (`fill`).
+  **Best combination so far.**
+  * **Layout is now reliable at both seeds.** Horizon, sea/sand bands, mountain outlines and tree
+    positions match the paint, and painted clouds appear where painted. Clouds have no ADE class,
+    so their placement comes from paint-with-words alone.
+  * **`fill`, scale 0.5: natural objects in the right place.** In `two_dogs` both dogs are placed
+    at both seeds. `dog_and_cat` seed 0 is correct (dog left, cat right), but seed 1 loses the dog.
+    The tiny dog appears near its spot. The beach dog is present.
+  * **`class` / `hole`: objects take the painted shape.** This gives a dog in exactly the painted
+    pose for the silhouette (tail up). For blobs it gives round dog faces and the frisbee dog again.
+    `dog_and_cat` gets both animals on the correct sides at both seeds, but blob-shaped.
+    `hole` ≈ `class`.
+  * **This makes a natural user-facing knob:** "follow my shape" (`class`) vs. "just put one here"
+    (`fill`), possibly per stroke.
+  * **Scale 0.8 reintroduces literal shapes** (egg trees, pyramid mountains); 0.5 is the sweet spot.
+  * **Sky texture:** boosting "blue sky" fills skies with mackerel-cloud texture, and the sea
+    reflects it. With paint-with-words on *object words only* (background left to the ControlNet):
+    * Skies become natural again.
+    * But the layout loosens: objects grow to fill the frame, and an extra animal appears.
+    * Raising the ControlNet scale to 0.7 restores most of the layout (dog left, cat right;
+      triangular mountains), with objects still oversized.
+    * Painted clouds lose their placement: they have no ADE class, so they need their words boosted.
+    * Next to try: boost only things plus concepts without an ADE class, and give stuff a smaller
+      weight than things.
+  * **Speed:** ~19 s per image (ControlNet adds ~40%).
+
 * **2026-12-11: r02, regional attention (C) on SD 1.5.**
   `notebooks/r02_regional_attention.py`; code in `dogpaint/regional.py`; batch via
   `uv run python -m dogpaint.r02` (9 paintings × 4 configs × 2 seeds → `data/r02/`, compared

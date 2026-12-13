@@ -129,6 +129,44 @@ def _(Image, OUT, index, mo, np, pick_configs, pick_paintings, pick_seed):
 @app.cell
 def _(mo):
     mo.md("""
+    ## Control: plain text-to-image
+
+    A standard SD 1.5 generation from a prompt alone, with no painting and no regional tricks.
+    Use it to see what the model does with a prompt by itself, at the same seed, steps and
+    guidance as a painted run.
+    """)
+    return
+
+
+@app.cell
+def _(mo):
+    t2i_prompt = mo.ui.text_area(value="a photo of a dog and a cat, green grass, blue sky",
+                                 label="prompt", full_width=True, rows=2)
+    t2i_negative = mo.ui.text(value="low quality, blurry, deformed, distorted, watermark, text",
+                              label="negative prompt", full_width=True)
+    t2i_steps = mo.ui.slider(10, 50, step=5, value=25, label="steps")
+    t2i_guidance = mo.ui.slider(1.0, 12.0, step=0.5, value=7.5, label="guidance")
+    t2i_seed = mo.ui.number(0, 10_000, value=0, label="seed")
+    t2i_go = mo.ui.run_button(label="Generate (≈13 s)")
+    mo.vstack([t2i_prompt, t2i_negative,
+               mo.hstack([t2i_steps, t2i_guidance, t2i_seed, t2i_go], justify="start", gap=2)])
+    return t2i_go, t2i_guidance, t2i_negative, t2i_prompt, t2i_seed, t2i_steps
+
+
+@app.cell
+def _(mo, sd15, t2i_go, t2i_guidance, t2i_negative, t2i_prompt, t2i_seed, t2i_steps):
+    mo.stop(not t2i_go.value, mo.md("_Enter a prompt, then Generate._"))
+    with mo.status.spinner("generating…"):
+        _img = sd15.txt2img(t2i_prompt.value, negative=t2i_negative.value,
+                            seed=int(t2i_seed.value), steps=t2i_steps.value,
+                            guidance=t2i_guidance.value)
+    mo.image(_img, width=512)
+    return
+
+
+@app.cell
+def _(mo):
+    mo.md("""
     ## Paint your own
 
     Pick a concept and paint; **Fill all** floods the canvas with the current concept (handy

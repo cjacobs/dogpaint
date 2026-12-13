@@ -1,4 +1,5 @@
-"""r02 batch grid: mechanism C (regional attention) on the test paintings.
+"""r02 batch grid: mechanism C (regional attention), alone and combined with B, on the test
+paintings.
 
 Same paintings, prompts and seeds as r01, so r01's prompt-only / A / B images are the baseline.
 Writes ``data/r02/<painting>/<config>_s<seed>.jpg``. Run: ``uv run python -m dogpaint.r02``.
@@ -12,10 +13,19 @@ from PIL import Image
 
 from dogpaint import regional
 from dogpaint.brush import DATA
-from dogpaint.semantic import test_paintings, to_labels
+from dogpaint.semantic import test_paintings, to_ade, to_labels
 
 OUT = DATA / "r02"
 SEEDS = (0, 1)
+
+
+
+def pww_controlnet(labels, *, things: str, scale: float, w: float = 0.4, **kw):
+    """C + B: paint-with-words for identity/placement, seg ControlNet for layout. ``things``
+    is how objects appear in the ControlNet map (see ``semantic.to_ade``)."""
+    ade, _ = to_ade(labels, things=things)
+    return regional.generate_tokens(labels, w=w, control=ade, control_scale=scale, **kw)
+
 
 # name -> (function, kwargs)
 CONFIGS = {
@@ -23,6 +33,10 @@ CONFIGS = {
     "C_pww_w04": (regional.generate_tokens, {"w": 0.4}),
     "C_pww_w06": (regional.generate_tokens, {"w": 0.6}),
     "C_sep_stop05": (regional.generate, {"exclusive": True, "stop": 0.5}),
+    "CB_fill_c05": (pww_controlnet, {"things": "fill", "scale": 0.5}),
+    "CB_fill_c08": (pww_controlnet, {"things": "fill", "scale": 0.8}),
+    "CB_class_c05": (pww_controlnet, {"things": "class", "scale": 0.5}),
+    "CB_hole_c05": (pww_controlnet, {"things": "hole", "scale": 0.5}),
 }
 
 
